@@ -216,11 +216,10 @@ namespace NzbDrone.Core.Books
                 return;
             }
 
-            // Batch load all links for these series
-            // Use a simple loop since we can't batch query across repositories
+            var links = _linkRepository.GetLinksBySeries(series.Select(s => s.Id)).ToLookup(link => link.SeriesId);
             foreach (var s in series)
             {
-                s.LinkItems = _linkRepository.GetLinksBySeries(s.Id);
+                s.LinkItems = links[s.Id].ToList();
             }
         }
 

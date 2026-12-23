@@ -8,6 +8,7 @@ namespace NzbDrone.Core.Books
     public interface ISeriesBookLinkRepository : IBasicRepository<SeriesBookLink>
     {
         List<SeriesBookLink> GetLinksBySeries(int seriesId);
+        List<SeriesBookLink> GetLinksBySeries(IEnumerable<int> seriesIds) => seriesIds.SelectMany(id => GetLinksBySeries(id)).ToList();
         List<SeriesBookLink> GetLinksBySeriesAndAuthor(int seriesId, string foreignAuthorId);
         List<SeriesBookLink> GetLinksByBook(List<int> bookIds);
         HashSet<int> GetClaimedBookIdsForSeriesIdentity(BookMediaType mediaType, string goodreadsSeriesId);
@@ -23,6 +24,14 @@ namespace NzbDrone.Core.Books
         public List<SeriesBookLink> GetLinksBySeries(int seriesId)
         {
             return Query(x => x.SeriesId == seriesId);
+        }
+
+        public List<SeriesBookLink> GetLinksBySeries(IEnumerable<int> seriesIds)
+        {
+            return seriesIds.Distinct()
+                .Chunk(SqliteVariableLimit.MaxParameters)
+                .SelectMany(batch => Query(x => Enumerable.Contains(batch, x.SeriesId)))
+                .ToList();
         }
 
         public List<SeriesBookLink> GetLinksBySeriesAndAuthor(int seriesId, string foreignAuthorId)

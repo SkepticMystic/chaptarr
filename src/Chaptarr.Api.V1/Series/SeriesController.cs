@@ -22,6 +22,9 @@ namespace Chaptarr.Api.V1.Series
         private readonly ISeriesNarratorDiscoveryService _narratorDiscoveryService;
         private readonly ISeriesVariantService _seriesVariantService;
         private readonly IMediaCoverProxy _mediaCoverProxy;
+        private readonly IBookService _bookService;
+        private readonly IEditionService _editionService;
+        private readonly IAuthorService _authorService;
         private readonly Logger _logger;
 
         public SeriesController(ISeriesService seriesService,
@@ -29,6 +32,9 @@ namespace Chaptarr.Api.V1.Series
                                 ISeriesNarratorDiscoveryService narratorDiscoveryService,
                                 ISeriesVariantService seriesVariantService,
                                 IMediaCoverProxy mediaCoverProxy,
+                                IBookService bookService,
+                                IEditionService editionService,
+                                IAuthorService authorService,
                                 Logger logger)
         {
             _seriesService = seriesService;
@@ -36,6 +42,9 @@ namespace Chaptarr.Api.V1.Series
             _narratorDiscoveryService = narratorDiscoveryService;
             _seriesVariantService = seriesVariantService;
             _mediaCoverProxy = mediaCoverProxy;
+            _bookService = bookService;
+            _editionService = editionService;
+            _authorService = authorService;
             _logger = logger;
         }
 
@@ -51,7 +60,29 @@ namespace Chaptarr.Api.V1.Series
                _logger.Debug("Filtered series for author {0} by mediaType {1}: {2} series", authorId, mediaType, series.Count);
             }
 
+            LoadBooks(series);
             return ProxyRemoteImages(series.ToResource());
+        }
+
+        // Mapping reads each series' books and each book's editions and author. Left to the lazy
+        // loaders that is one query per series plus two per linked book.
+        private void LoadBooks(List<NzbDrone.Core.Books.Series> series)
+        {
+            var bookIds = series.SelectMany(s => s.LinkItems).Select(link => link.BookId).Distinct().ToList();
+            var books = _bookService.FindExistingBookRows(bookIds).ToDictionary(book => book.Id);
+            var editions = _editionService.GetEditionRowsByBook(bookIds).ToLookup(edition => edition.BookId);
+            var authors = _authorService.GetExistingAuthors(books.Values.Select(book => book.AuthorId).Distinct()).ToDictionary(author => author.Id);
+
+            foreach (var book in books.Values)
+            {
+                book.Editions = editions[book.Id].ToList();
+                book.Author = authors.GetValueOrDefault(book.AuthorId);
+            }
+
+            foreach (var s in series)
+            {
+                s.Books = s.LinkItems.Where(link => books.ContainsKey(link.BookId)).Select(link => books[link.BookId]).ToList();
+            }
         }
 
         [HttpGet("{seriesId:int}")]
