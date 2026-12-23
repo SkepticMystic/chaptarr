@@ -29,6 +29,8 @@ namespace Chaptarr.Core.Test.Blocklisting
 
         private string _databasePath;
         private BlocklistService _subject;
+        private BlocklistRepository _repository;
+        private Database _database;
 
         [OneTimeSetUp]
         public void OneTimeSetUp()
@@ -59,14 +61,14 @@ namespace Chaptarr.Core.Test.Blocklisting
                     new { Id = AuthorId, Gr = "gr:999015", Hc = "hc:9689" });
             }
 
-            var database = new Database("main", () =>
+            var database = _database = new Database("main", () =>
             {
                 var conn = new SqliteConnection(connectionString);
                 conn.Open();
                 return conn;
             });
 
-            var repository = new BlocklistRepository(new MainDatabase(database), new StubEventAggregator());
+            var repository = _repository = new BlocklistRepository(new MainDatabase(database), new StubEventAggregator());
 
             var authorService = DispatchProxy.Create<IAuthorService, AuthorServiceProxy>();
             ((AuthorServiceProxy)(object)authorService).Author = new Author
@@ -116,6 +118,43 @@ namespace Chaptarr.Core.Test.Blocklisting
             // Hashless candidate: matched through the title+indexer fallback path.
             Assert.That(_subject.Blocklisted(AuthorId, BuildTorrentRelease(null)), Is.True,
                 "a hashless candidate with the same title and indexer must be blocklisted");
+        }
+
+        // GR: an upper-case prefix is equal under the exact comparison. gr:9990150 contains the id, but is another author.
+        [TestCase("gr:999015", "[\"GR:999015\"]", true)]
+        [TestCase("gr:999015", "[\"hc:1\",\"gr:999015\"]", true)]
+        [TestCase("gr:999015", "[\"gr:9990150\"]", false)]
+        [TestCase("gr:999015", "[\"gr:5\"]", false)]
+        [TestCase("gr:999015", "[]", false)]
+        [TestCase("gb:a_b", "[\"gb:axb\"]", false)]
+        // Stored escaped, so SQL cannot narrow by these ids and every entry is compared in memory.
+        [TestCase("gb:\u00e9+1", "[\"gb:\\u00C9\\u002B1\"]", true)]
+        public void only_entries_naming_the_author_should_match_in_every_lookup(string authorId, string storedIds, bool expected)
+        {
+            using (var connection = _database.OpenConnection())
+            {
+                connection.Execute(@"UPDATE ""Authors"" SET ""GoodreadsAuthorId"" = @authorId;", new { authorId });
+                connection.Execute(@"INSERT INTO ""Blocklist"" (""SourceTitle"", ""TorrentInfoHash"", ""AuthorProviderIds"", ""BookProviderIds"") VALUES (@SourceTitle, @TorrentHash, @storedIds, '[]');",
+                    new { SourceTitle, TorrentHash, storedIds });
+            }
+
+            var count = expected ? 1 : 0;
+            Assert.That(_repository.BlocklistedByTitle(AuthorId, SourceTitle.ToUpperInvariant()), Has.Count.EqualTo(count));
+            Assert.That(_repository.BlocklistedByTorrentInfoHash(AuthorId, TorrentHash.ToLowerInvariant()), Has.Count.EqualTo(count));
+            Assert.That(_repository.BlocklistedByAuthor(AuthorId), Has.Count.EqualTo(count));
+        }
+
+        [Test]
+        public void an_author_with_very_many_ids_should_still_match()
+        {
+            var ids = System.Text.Json.JsonSerializer.Serialize(new { author = Enumerable.Range(1, 1500).Select(id => $"gr:{id}") });
+            using (var connection = _database.OpenConnection())
+            {
+                connection.Execute(@"UPDATE ""Authors"" SET ""ProviderIds"" = @ids;", new { ids });
+                connection.Execute(@"INSERT INTO ""Blocklist"" (""SourceTitle"", ""AuthorProviderIds"", ""BookProviderIds"") VALUES ('x', '[""gr:1400""]', '[]');");
+            }
+
+            Assert.That(_repository.BlocklistedByAuthor(AuthorId), Has.Count.EqualTo(1));
         }
 
         private static DownloadFailedEvent BuildFailedEvent()
