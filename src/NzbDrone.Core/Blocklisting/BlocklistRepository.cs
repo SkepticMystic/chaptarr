@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dapper;
 using NzbDrone.Core.Books;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
@@ -35,8 +36,7 @@ namespace NzbDrone.Core.Blocklisting
                 return new List<Blocklist>();
             }
 
-            // In-memory filter due to JSON-serialized list fields
-            var all = Query(Builder());
+            var all = QueryByAuthor(authorProviderIds);
             return all.Where(b => b.AuthorProviderIds != null &&
                                   b.AuthorProviderIds.Intersect(authorProviderIds, StringComparer.InvariantCultureIgnoreCase).Any() &&
                                   !string.IsNullOrWhiteSpace(b.SourceTitle) &&
@@ -58,7 +58,7 @@ namespace NzbDrone.Core.Blocklisting
                 return new List<Blocklist>();
             }
 
-            var all = Query(Builder());
+            var all = QueryByAuthor(authorProviderIds);
             return all.Where(b => b.AuthorProviderIds != null &&
                                   b.AuthorProviderIds.Intersect(authorProviderIds, StringComparer.InvariantCultureIgnoreCase).Any() &&
                                   !string.IsNullOrWhiteSpace(b.TorrentInfoHash) &&
@@ -80,10 +80,32 @@ namespace NzbDrone.Core.Blocklisting
                 return new List<Blocklist>();
             }
 
-            var all = Query(Builder());
+            var all = QueryByAuthor(authorProviderIds);
             return all.Where(b => b.AuthorProviderIds != null &&
                                   b.AuthorProviderIds.Intersect(authorProviderIds, StringComparer.InvariantCultureIgnoreCase).Any())
                       .ToList();
+        }
+
+        // The ids are a JSON list, so the exact comparison stays in memory; LIKE only leaves out rows that name none of them.
+        // It ignores case, as the comparison does, and "_" matches any character. Unusual or very many ids (SQLite limits
+        // the depth of an expression) read every row.
+        private List<Blocklist> QueryByAuthor(List<string> authorProviderIds)
+        {
+            var builder = Builder();
+            var ids = authorProviderIds.Distinct().ToList();
+            if (ids.Count <= 50 && ids.All(id => id.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or '-' or '_' or '.')))
+            {
+                var like = _database.DatabaseType == DatabaseType.PostgreSQL ? "ILIKE" : "LIKE";
+                var parameters = new DynamicParameters();
+                var clauses = ids.Select((id, index) =>
+                {
+                    parameters.Add($"providerId{index}", $"%{id}%");
+                    return $"\"Blocklist\".\"AuthorProviderIds\" {like} @providerId{index}";
+                });
+                builder.Where($"({string.Join(" OR ", clauses)})", parameters);
+            }
+
+            return Query(builder);
         }
 
         private Author LoadAuthor(int authorId)
