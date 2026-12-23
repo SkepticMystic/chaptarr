@@ -281,64 +281,61 @@ class Tooltip extends Component {
           )}
         </Reference>
 
-        <Portal>
-          <Popper
-            placement={position}
-            // Disable events to improve performance when many tooltips
-            // are shown (Quality Definitions for example). Open tooltips and
-            // popovers still need to follow viewport changes.
-            eventsEnabled={this.state.isOpen}
-            modifiers={{
-              computeMaxHeight: {
-                order: 851,
-                enabled: true,
-                fn: this.computeMaxSize
-              },
-              preventOverflow: {
-                // Fixes positioning for tooltips in the queue
-                // and likely others.
-                escapeWithReference: false
-              },
-              flip: {
-                enabled: canFlip,
-                behavior: canFlip ? popoverFlipBehavior[position] : 'flip'
-              }
-            }}
-          >
-            {({ ref, style, placement, arrowProps, scheduleUpdate }) => {
-              this._scheduleUpdate = scheduleUpdate;
+        {
+          // Only an open tooltip has a Popper: each one measures the page when it mounts, and a table can hold hundreds.
+          this.state.isOpen &&
+            <Portal>
+              <Popper
+                placement={position}
+                modifiers={{
+                  computeMaxHeight: {
+                    order: 851,
+                    enabled: true,
+                    fn: this.computeMaxSize
+                  },
+                  preventOverflow: {
+                    // Fixes positioning for tooltips in the queue
+                    // and likely others.
+                    escapeWithReference: false
+                  },
+                  flip: {
+                    enabled: canFlip,
+                    behavior: canFlip ? popoverFlipBehavior[position] : 'flip'
+                  }
+                }}
+              >
+                {({ ref, style, placement, arrowProps, scheduleUpdate }) => {
+                  this._scheduleUpdate = scheduleUpdate;
 
-              const popperPlacement = placement ? placement.split('-')[0] : position;
-              const vertical = popperPlacement === 'top' || popperPlacement === 'bottom';
+                  const popperPlacement = placement ? placement.split('-')[0] : position;
+                  const vertical = popperPlacement === 'top' || popperPlacement === 'bottom';
 
-              return (
-                <div
-                  ref={ref}
-                  id={this._contentId}
-                  role={contentRole}
-                  aria-label={isDialog ? accessibleLabel : undefined}
-                  className={classNames(
-                    styles.tooltipContainer,
-                    vertical ? styles.verticalContainer : styles.horizontalContainer
-                  )}
-                  style={style}
-                  onPointerDown={this.onTooltipPointerDown}
-                  onMouseEnter={this.onMouseEnter}
-                  onMouseLeave={this.onMouseLeave}
-                  onFocus={this.onFocus}
-                  onBlur={this.onBlur}
-                >
-                  <div
-                    className={this.state.isOpen ? classNames(
-                      styles.arrow,
-                      styles[kind],
-                      styles[popperPlacement]
-                    ) : styles.arrowDisabled}
-                    ref={arrowProps.ref}
-                    style={arrowProps.style}
-                  />
-                  {
-                    this.state.isOpen ?
+                  return (
+                    <div
+                      ref={ref}
+                      id={this._contentId}
+                      role={contentRole}
+                      aria-label={isDialog ? accessibleLabel : undefined}
+                      className={classNames(
+                        styles.tooltipContainer,
+                        vertical ? styles.verticalContainer : styles.horizontalContainer
+                      )}
+                      style={style}
+                      onPointerDown={this.onTooltipPointerDown}
+                      onMouseEnter={this.onMouseEnter}
+                      onMouseLeave={this.onMouseLeave}
+                      onFocus={this.onFocus}
+                      onBlur={this.onBlur}
+                    >
+                      <div
+                        className={classNames(
+                          styles.arrow,
+                          styles[kind],
+                          styles[popperPlacement]
+                        )}
+                        ref={arrowProps.ref}
+                        style={arrowProps.style}
+                      />
                       <div
                         className={classNames(
                           styles.tooltip,
@@ -350,14 +347,13 @@ class Tooltip extends Component {
                         >
                           {tooltip}
                         </div>
-                      </div> :
-                      null
-                  }
-                </div>
-              );
-            }}
-          </Popper>
-        </Portal>
+                      </div>
+                    </div>
+                  );
+                }}
+              </Popper>
+            </Portal>
+        }
       </Manager>
     );
   }
