@@ -633,6 +633,9 @@ namespace NzbDrone.Core.Books
                 parameters.Add("candidateAuthorIds", JsonSerializer.Serialize(candidateAuthorIds));
             }
 
+            // Without an author, SQLite starts from every book of the media type unless CROSS JOIN keeps it on the matches.
+            // With one it starts from the author's books, which is the better order.
+            var matchJoin = authorId.HasValue ? "INNER JOIN" : "CROSS JOIN";
             var sql = $@"
                 WITH {scopedEditions}fts_matches AS MATERIALIZED (
                     {string.Join(" UNION ALL ", ftsMatchSelects)}
@@ -646,8 +649,8 @@ namespace NzbDrone.Core.Books
                     b.SeriesPosition AS SeriesPosition,
                     MAX(0 - fts_matches.bm25_score) AS MatchScore
                 FROM fts_matches
-                INNER JOIN Editions e ON e.Id = fts_matches.rowid
-                INNER JOIN Books b ON b.Id = e.BookId
+                {matchJoin} Editions e ON e.Id = fts_matches.rowid
+                {matchJoin} Books b ON b.Id = e.BookId
                 INNER JOIN Authors a ON a.Id = b.AuthorId
                 {(monitoredBooks == null ? string.Empty : $"INNER JOIN ({monitoredBooks.RawSql}) monitored_books ON monitored_books.\"Id\" = b.Id")}
                 WHERE b.MediaType = @mediaType
